@@ -721,9 +721,9 @@ class Node:
                 result = await self.executor.execute_task(task)
                 await self._persist_task(task)
                 if result.is_success:
-                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result})
+                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result, "execution_time_sec": result.execution_time_sec})
                 else:
-                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error})
+                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error, "execution_time_sec": result.execution_time_sec})
                 self._excluded_peers.pop(task.task_id, None)
                 return result
 
@@ -953,12 +953,12 @@ class Node:
             task.transition_to(TaskState.COMPLETED, reason="Remote execution completed")
             task.execution_time_sec = task_result.execution_time_sec
             await self._persist_task(task)
-            await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": task.result})
+            await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": task.result, "execution_time_sec": task_result.execution_time_sec})
         else:
             task.transition_to(TaskState.FAILED, reason=task_result.error or "Remote execution failed")
             task.execution_time_sec = task_result.execution_time_sec
             await self._persist_task(task)
-            await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": task.error})
+            await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": task.error, "execution_time_sec": task_result.execution_time_sec})
 
         self._excluded_peers.pop(task.task_id, None)
         if is_future_owner:
@@ -1101,9 +1101,9 @@ class Node:
                 await self._persist_task(task)
 
                 if result.is_success:
-                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result})
+                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result, "execution_time_sec": result.execution_time_sec})
                 else:
-                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error})
+                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error, "execution_time_sec": result.execution_time_sec})
 
                 return reply
             finally:
