@@ -2,6 +2,7 @@
 """Performance metrics collector and circular event log buffer."""
 
 import collections
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -109,14 +110,22 @@ class MetricsCollector:
         self._event_log.append((now, name, summary))
 
     def record_duration(self, duration_sec: float) -> None:
-        """Record a valid task execution duration."""
+        """Record a valid finite task execution duration."""
         if isinstance(duration_sec, bool) or not isinstance(duration_sec, (int, float)):
             raise TypeError("duration_sec must be a number")
 
-        if duration_sec < 0:
+        try:
+            duration = float(duration_sec)
+        except OverflowError as exc:
+            raise ValueError("duration_sec must be finite") from exc
+
+        if not math.isfinite(duration):
+            raise ValueError("duration_sec must be finite")
+
+        if duration < 0:
             raise ValueError("duration_sec cannot be negative")
 
-        self._task_durations.append(float(duration_sec))
+        self._task_durations.append(duration)
 
     def record_frame_sent(self, count: int = 1) -> None:
         """Record outgoing network frames."""

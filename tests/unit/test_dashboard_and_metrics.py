@@ -116,10 +116,24 @@ def test_metrics_input_validation():
             collector.record_duration("invalid")
 
         with pytest.raises(ValueError):
+            collector.record_duration(float("nan"))
+
+        with pytest.raises(ValueError):
+            collector.record_duration(float("inf"))
+
+        with pytest.raises(ValueError):
+            collector.record_duration(float("-inf"))
+
+        with pytest.raises(ValueError):
+            collector.record_duration(10**10000)
+
+        with pytest.raises(ValueError):
             collector.record_frame_sent(-1)
 
         with pytest.raises(TypeError):
             collector.record_frame_received(1.5)
+
+        assert collector.snapshot().avg_task_duration_sec == 0.0
 
     finally:
         collector.stop()
