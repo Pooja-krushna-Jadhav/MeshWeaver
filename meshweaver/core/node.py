@@ -107,6 +107,7 @@ class Node:
         client_ssl = None
         if self.config.network.tls_enabled:
             from meshweaver.networking.tcp import create_ssl_context
+
             if server_tls:
                 server_ssl = create_ssl_context(
                     cert_path=self.config.network.tls_cert_path,
@@ -114,6 +115,7 @@ class Node:
                     ca_path=self.config.network.tls_ca_path,
                     is_server=True,
                 )
+
             client_ssl = create_ssl_context(
                 cert_path=self.config.network.tls_cert_path,
                 key_path=self.config.network.tls_key_path,
@@ -128,17 +130,22 @@ class Node:
             max_frame_size=self.config.network.max_frame_size,
             ssl_context=server_ssl,
             read_timeout=self.config.network.read_timeout,
+            events=self.events,
         )
+
         self.tcp_client = AsyncTCPClient(
             max_frame_size=self.config.network.max_frame_size,
             max_idle=self.config.network.connection_pool_size,
             ssl_context=client_ssl,
             connect_timeout=self.config.network.connect_timeout,
+            events=self.events,
         )
+
         self.udp_endpoint = AsyncUDPEndpoint(
             host=self.config.network.host,
             port=self.config.network.udp_port,
             handler=self._handle_udp_message,
+            events=self.events,
         )
 
         # Task execution subsystem
@@ -721,9 +728,9 @@ class Node:
                 result = await self.executor.execute_task(task)
                 await self._persist_task(task)
                 if result.is_success:
-                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result})
+                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result, "execution_time_sec": result.execution_time_sec})
                 else:
-                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error})
+                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error, "execution_time_sec": result.execution_time_sec})
                 self._excluded_peers.pop(task.task_id, None)
                 return result
 
@@ -953,12 +960,12 @@ class Node:
             task.transition_to(TaskState.COMPLETED, reason="Remote execution completed")
             task.execution_time_sec = task_result.execution_time_sec
             await self._persist_task(task)
-            await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": task.result})
+            await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": task.result, "execution_time_sec": task_result.execution_time_sec})
         else:
             task.transition_to(TaskState.FAILED, reason=task_result.error or "Remote execution failed")
             task.execution_time_sec = task_result.execution_time_sec
             await self._persist_task(task)
-            await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": task.error})
+            await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": task.error, "execution_time_sec": task_result.execution_time_sec})
 
         self._excluded_peers.pop(task.task_id, None)
         if is_future_owner:
@@ -1101,9 +1108,9 @@ class Node:
                 await self._persist_task(task)
 
                 if result.is_success:
-                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result})
+                    await self.events.emit(EVENT_TASK_COMPLETED, {"task_id": task.task_id, "result": result.result, "execution_time_sec": result.execution_time_sec})
                 else:
-                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error})
+                    await self.events.emit(EVENT_TASK_FAILED, {"task_id": task.task_id, "error": result.error, "execution_time_sec": result.execution_time_sec})
 
                 return reply
             finally:

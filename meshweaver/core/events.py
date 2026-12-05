@@ -26,6 +26,10 @@ EVENT_GOSSIP_RECEIVED = "gossip.received"
 EVENT_HEARTBEAT_LOST = "heartbeat.lost"
 EVENT_NODE_STATE_CHANGED = "node.state_changed"
 
+# Network frame metrics events
+EVENT_NETWORK_FRAME_SENT = "network.frame_sent"
+EVENT_NETWORK_FRAME_RECEIVED = "network.frame_received"
+
 
 @dataclass
 class Event:
@@ -63,7 +67,12 @@ class EventBus:
             if handler in self._subscribers[event_name]:
                 self._subscribers[event_name].remove(handler)
 
-    async def emit(self, event_name: str, data: dict[str, Any] | None = None, source: str = "") -> None:
+    async def emit(
+        self,
+        event_name: str,
+        data: dict[str, Any] | None = None,
+        source: str = "",
+    ) -> None:
         """Publish an event to all matching subscribers asynchronously."""
         event = Event(name=event_name, data=data or {}, source=source)
         handlers = list(self._subscribers.get(event_name, [])) + list(self._wildcard_subscribers)
@@ -74,9 +83,20 @@ class EventBus:
                 if inspect.isawaitable(res):
                     await res
             except Exception as e:
-                logger.error("Error in event handler %s for event %s: %s", handler, event_name, e, exc_info=True)
+                logger.error(
+                    "Error in event handler %s for event %s: %s",
+                    handler,
+                    event_name,
+                    e,
+                    exc_info=True,
+                )
 
-    def emit_nowait(self, event_name: str, data: dict[str, Any] | None = None, source: str = "") -> None:
+    def emit_nowait(
+        self,
+        event_name: str,
+        data: dict[str, Any] | None = None,
+        source: str = "",
+    ) -> None:
         """Fire-and-forget emit scheduled on the running asyncio loop."""
         try:
             loop = asyncio.get_running_loop()
@@ -84,7 +104,6 @@ class EventBus:
             self._pending_tasks.add(task)
             task.add_done_callback(lambda t: self._on_task_done(t, event_name))
         except RuntimeError:
-            # If no running event loop, ignore or log
             logger.debug("No running event loop to emit %s", event_name)
 
     def _on_task_done(self, task: asyncio.Task[Any], event_name: str) -> None:
@@ -92,7 +111,12 @@ class EventBus:
         if not task.cancelled():
             exc = task.exception()
             if exc is not None:
-                logger.error("Error in background event emit for %s: %s", event_name, exc, exc_info=exc)
+                logger.error(
+                    "Error in background event emit for %s: %s",
+                    event_name,
+                    exc,
+                    exc_info=exc,
+                )
 
     async def cancel_pending(self) -> None:
         """Cancel and await all pending background emit tasks."""
