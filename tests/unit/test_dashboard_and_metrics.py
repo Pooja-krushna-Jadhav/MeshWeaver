@@ -11,6 +11,8 @@ from meshweaver.core.events import (
     EVENT_TASK_COMPLETED,
     EVENT_TASK_CREATED,
     EVENT_TASK_FAILED,
+    EVENT_NETWORK_FRAME_SENT,
+    EVENT_NETWORK_FRAME_RECEIVED,
 )
 from meshweaver.core.node import Node
 from meshweaver.monitoring.dashboard import TerminalDashboard
@@ -100,6 +102,39 @@ async def test_extended_metrics_snapshot():
         assert snap.total_frames_sent == 3
         assert snap.total_frames_received == 5
         assert snap.throughput_tasks_per_sec > 0
+
+    finally:
+        collector.stop()
+
+
+@pytest.mark.asyncio
+async def test_network_frame_events_update_metrics():
+    events = EventBus()
+    collector = MetricsCollector(events)
+
+    try:
+        await events.emit(
+            EVENT_NETWORK_FRAME_SENT,
+            {"source": "tcp.client"},
+        )
+        await events.emit(
+            EVENT_NETWORK_FRAME_RECEIVED,
+            {"source": "tcp.server"},
+        )
+
+        snap = collector.snapshot()
+
+        assert snap.total_frames_sent == 1
+        assert snap.total_frames_received == 1
+
+        assert any(
+            "Network frame sent" in summary
+            for _, _, summary in snap.recent_events
+        )
+        assert any(
+            "Network frame received" in summary
+            for _, _, summary in snap.recent_events
+        )
 
     finally:
         collector.stop()

@@ -6,7 +6,12 @@ import math
 import time
 from dataclasses import dataclass, field
 
-from meshweaver.core.events import Event, EventBus
+from meshweaver.core.events import (
+    EVENT_NETWORK_FRAME_RECEIVED,
+    EVENT_NETWORK_FRAME_SENT,
+    Event,
+    EventBus,
+)
 from meshweaver.utils.helpers import utc_now
 
 
@@ -91,6 +96,16 @@ class MetricsCollector:
             self.tasks_retried += 1
             task_id = str(data.get("task_id") or "")
             summary = f"Task {task_id[:8]} retry #{data.get('attempt', 1)}"
+
+        elif name == EVENT_NETWORK_FRAME_SENT:
+            self.record_frame_sent()
+            source = str(data.get("source") or "network")
+            summary = f"Network frame sent: {source}"
+
+        elif name == EVENT_NETWORK_FRAME_RECEIVED:
+            self.record_frame_received()
+            source = str(data.get("source") or "network")
+            summary = f"Network frame received: {source}"
 
         elif name == "peer.connected":
             node_id = str(data.get("node_id") or "")

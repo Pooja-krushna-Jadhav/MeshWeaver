@@ -107,6 +107,7 @@ class Node:
         client_ssl = None
         if self.config.network.tls_enabled:
             from meshweaver.networking.tcp import create_ssl_context
+
             if server_tls:
                 server_ssl = create_ssl_context(
                     cert_path=self.config.network.tls_cert_path,
@@ -114,6 +115,7 @@ class Node:
                     ca_path=self.config.network.tls_ca_path,
                     is_server=True,
                 )
+
             client_ssl = create_ssl_context(
                 cert_path=self.config.network.tls_cert_path,
                 key_path=self.config.network.tls_key_path,
@@ -128,17 +130,22 @@ class Node:
             max_frame_size=self.config.network.max_frame_size,
             ssl_context=server_ssl,
             read_timeout=self.config.network.read_timeout,
+            events=self.events,
         )
+
         self.tcp_client = AsyncTCPClient(
             max_frame_size=self.config.network.max_frame_size,
             max_idle=self.config.network.connection_pool_size,
             ssl_context=client_ssl,
             connect_timeout=self.config.network.connect_timeout,
+            events=self.events,
         )
+
         self.udp_endpoint = AsyncUDPEndpoint(
             host=self.config.network.host,
             port=self.config.network.udp_port,
             handler=self._handle_udp_message,
+            events=self.events,
         )
 
         # Task execution subsystem

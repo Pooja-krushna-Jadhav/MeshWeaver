@@ -3,6 +3,12 @@
 import asyncio
 import logging
 from typing import Any, Callable, Coroutine
+
+from meshweaver.core.events import (
+    EVENT_NETWORK_FRAME_RECEIVED,
+    EVENT_NETWORK_FRAME_SENT,
+    EventBus,
+)
 from meshweaver.networking.framing import Frame, FrameFlags, encode_frame, read_frame
 from meshweaver.networking.protocol import Message
 from meshweaver.utils.exceptions import (
@@ -32,6 +38,7 @@ def create_ssl_context(
         raise ConfigurationError("Both cert_path and key_path must be provided together")
 
     import ssl
+
     if is_server:
         if not (cert_path and key_path):
             raise ConfigurationError("Server SSL context requires both cert_path and key_path")
@@ -66,6 +73,7 @@ class AsyncTCPServer:
         ssl_context: Any = None,
         read_timeout: float = 30.0,
         max_connections: int = 256,
+        events: EventBus | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -74,10 +82,27 @@ class AsyncTCPServer:
         self.ssl_context = ssl_context
         self.read_timeout = read_timeout
         self.max_connections = max_connections
+        self.events = events
         self._server: asyncio.Server | None = None
         self._active_connections: set[asyncio.StreamWriter] = set()
         self._client_tasks: set[asyncio.Task[Any]] = set()
         self._is_running = False
+
+    def _record_frame_sent(self) -> None:
+        """Publish an event after a TCP frame is successfully sent."""
+        if self.events is not None:
+            self.events.emit_nowait(
+                EVENT_NETWORK_FRAME_SENT,
+                source="tcp.server",
+            )
+
+    def _record_frame_received(self) -> None:
+        """Publish an event after a TCP frame is successfully received."""
+        if self.events is not None:
+            self.events.emit_nowait(
+                EVENT_NETWORK_FRAME_RECEIVED,
+                source="tcp.server",
+            )
 
     @property
     def is_running(self) -> bool:
@@ -102,9 +127,18 @@ class AsyncTCPServer:
             ssl=self.ssl_context,
         )
         self._is_running = True
-        logger.info("TCP server listening on %s:%d (TLS=%s)", self.host, self.actual_port, self.ssl_context is not None)
+        logger.info(
+            "TCP server listening on %s:%d (TLS=%s)",
+            self.host,
+            self.actual_port,
+            self.ssl_context is not None,
+        )
 
-    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _handle_client(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
         addr = writer.get_extra_info("peername")
         current_task = asyncio.current_task()
         if current_task is not None:
@@ -143,12 +177,18 @@ class AsyncTCPServer:
 
                 try:
                     message = Message.from_frame(frame)
+                    self._record_frame_received()
                 except Exception as e:
                     logger.warning("Failed to decode message from %s: %s", addr, e)
-                    err_msg = Message.error(sender_id="server", code="INVALID_MESSAGE", message="Invalid message format")
+                    err_msg = Message.error(
+                        sender_id="server",
+                        code="INVALID_MESSAGE",
+                        message="Invalid message format",
+                    )
                     try:
                         writer.write(err_msg.to_frame())
                         await writer.drain()
+                        self._record_frame_sent()
                     except (OSError, ConnectionError):
                         pass
                     break
@@ -160,15 +200,32 @@ class AsyncTCPServer:
                             reply_frame = reply.to_frame()
                             writer.write(reply_frame)
                             await writer.drain()
+                            self._record_frame_sent()
                     except (OSError, ConnectionError) as e:
-                        logger.debug("Connection error handling message %s from %s: %s", message.msg_type, addr, e)
+                        logger.debug(
+                            "Connection error handling message %s from %s: %s",
+                            message.msg_type,
+                            addr,
+                            e,
+                        )
                         break
                     except Exception as e:
-                        logger.error("Error handling message %s from %s: %s", message.msg_type, addr, e, exc_info=True)
-                        err_msg = Message.error(sender_id="server", code="HANDLER_ERROR", message="Internal server error")
+                        logger.error(
+                            "Error handling message %s from %s: %s",
+                            message.msg_type,
+                            addr,
+                            e,
+                            exc_info=True,
+                        )
+                        err_msg = Message.error(
+                            sender_id="server",
+                            code="HANDLER_ERROR",
+                            message="Internal server error",
+                        )
                         try:
                             writer.write(err_msg.to_frame())
                             await writer.drain()
+                            self._record_frame_sent()
                         except (OSError, ConnectionError):
                             break
 
@@ -192,7 +249,6 @@ class AsyncTCPServer:
         if self._server:
             self._server.close()
 
-        # Close active writers first so waiting read_frame loops unblock promptly
         writers = list(self._active_connections)
         self._active_connections.clear()
         for w in writers:
@@ -242,7 +298,11 @@ class ConnectionPool:
         self._lock = asyncio.Lock()
         self._closed = False
 
-    async def _pop_idle(self, host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
+    async def _pop_idle(
+        self,
+        host: str,
+        port: int,
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
         if self._closed:
             return None
         key = (host, port)
@@ -293,7 +353,13 @@ class ConnectionPool:
         except OSError as e:
             raise ConnectionFailedError(f"Connection pool failed to reach {host}:{port}: {e}")
 
-    async def release(self, host: str, port: int, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def release(
+        self,
+        host: str,
+        port: int,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
         key = (host, port)
         if self._closed or writer.is_closing() or reader.at_eof():
             try:
@@ -346,12 +412,34 @@ class AsyncTCPClient:
         timeout: float = 10.0,
         ssl_context: Any = None,
         connect_timeout: float = 5.0,
+        events: EventBus | None = None,
     ) -> None:
         self.max_frame_size = max_frame_size
         self.ssl_context = ssl_context
         self.timeout = timeout
         self.connect_timeout = connect_timeout
-        self.pool = ConnectionPool(max_idle=max_idle, timeout=timeout, ssl_context=ssl_context) if pool_connections else None
+        self.events = events
+        self.pool = (
+            ConnectionPool(max_idle=max_idle, timeout=timeout, ssl_context=ssl_context)
+            if pool_connections
+            else None
+        )
+
+    def _record_frame_sent(self) -> None:
+        """Publish an event after a TCP frame is successfully sent."""
+        if self.events is not None:
+            self.events.emit_nowait(
+                EVENT_NETWORK_FRAME_SENT,
+                source="tcp.client",
+            )
+
+    def _record_frame_received(self) -> None:
+        """Publish an event after a TCP frame is successfully received."""
+        if self.events is not None:
+            self.events.emit_nowait(
+                EVENT_NETWORK_FRAME_RECEIVED,
+                source="tcp.client",
+            )
 
     async def close(self) -> None:
         """Close all pooled idle connections."""
@@ -366,7 +454,12 @@ class AsyncTCPClient:
         except Exception:
             pass
 
-    async def _open_fresh(self, host: str, port: int, conn_timeout: float) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    async def _open_fresh(
+        self,
+        host: str,
+        port: int,
+        conn_timeout: float,
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         try:
             return await asyncio.wait_for(
                 asyncio.open_connection(host, port, ssl=self.ssl_context),
@@ -390,12 +483,15 @@ class AsyncTCPClient:
         try:
             writer.write(frame_data)
             await asyncio.wait_for(writer.drain(), timeout=timeout)
+            self._record_frame_sent()
 
             resp_frame = await asyncio.wait_for(
                 read_frame(reader, max_size=self.max_frame_size),
                 timeout=timeout,
             )
             resp_msg = Message.from_frame(resp_frame)
+            self._record_frame_received()
+
         except asyncio.TimeoutError:
             await self._close_writer(writer)
             raise ConnectionTimeoutError(f"Response from {host}:{port} timed out after {timeout}s")
@@ -431,6 +527,7 @@ class AsyncTCPClient:
         try:
             writer.write(frame_data)
             await asyncio.wait_for(writer.drain(), timeout=timeout)
+            self._record_frame_sent()
         finally:
             await self._close_writer(writer)
 
@@ -461,8 +558,11 @@ class AsyncTCPClient:
                 )
             except (ConnectionResetError, asyncio.IncompleteReadError, BrokenPipeError, OSError) as e:
                 if not from_pool:
-                    raise ConnectionFailedError(f"Connection to {host}:{port} failed during transmission: {e}") from e
-                # Pooled socket was stale; retry once with a fresh connection
+                    raise ConnectionFailedError(
+                        f"Connection to {host}:{port} failed during transmission: {e}"
+                    ) from e
+
+                # Pooled socket was stale; retry once with a fresh connection.
                 reader, writer = await self._open_fresh(host, port, conn_timeout)
                 try:
                     return await self._exchange_on_connection(
@@ -473,11 +573,13 @@ class AsyncTCPClient:
                         f"Connection to {host}:{port} failed during transmission: {retry_err}"
                     ) from retry_err
 
-        # Unpooled fallback
+        # Unpooled fallback.
         reader, writer = await self._open_fresh(host, port, conn_timeout)
         try:
             return await self._exchange_on_connection(
                 host, port, reader, writer, frame_data, timeout, release_to_pool=False
             )
         except (ConnectionResetError, asyncio.IncompleteReadError, BrokenPipeError, OSError) as e:
-            raise ConnectionFailedError(f"Connection to {host}:{port} failed during transmission: {e}") from e
+            raise ConnectionFailedError(
+                f"Connection to {host}:{port} failed during transmission: {e}"
+            ) from e
