@@ -172,3 +172,44 @@ def test_metrics_input_validation():
 
     finally:
         collector.stop()
+
+
+def test_metrics_collector_history_limit_validation():
+    events = EventBus()
+
+    with pytest.raises(
+        TypeError,
+        match="max_log_history must be an integer",
+    ):
+        MetricsCollector(events, max_log_history=1.5)
+
+    with pytest.raises(
+        TypeError,
+        match="max_log_history must be an integer",
+    ):
+        MetricsCollector(events, max_log_history=True)
+
+    with pytest.raises(
+        TypeError,
+        match="max_log_history must be an integer",
+    ):
+        MetricsCollector(events, max_log_history="20")
+
+    with pytest.raises(
+        ValueError,
+        match="max_log_history must be at least 1",
+    ):
+        MetricsCollector(events, max_log_history=0)
+
+    with pytest.raises(
+        ValueError,
+        match="max_log_history must be at least 1",
+    ):
+        MetricsCollector(events, max_log_history=-1)
+
+    collector = MetricsCollector(events, max_log_history=2)
+
+    try:
+        assert collector.max_log_history == 2
+    finally:
+        collector.stop()

@@ -36,6 +36,9 @@ class MetricsCollector:
     """Collects task performance, network counters, and event history."""
 
     def __init__(self, events: EventBus, max_log_history: int = 20) -> None:
+        if isinstance(max_log_history, bool) or not isinstance(max_log_history, int):
+            raise TypeError("max_log_history must be an integer")
+
         if max_log_history < 1:
             raise ValueError("max_log_history must be at least 1")
 
