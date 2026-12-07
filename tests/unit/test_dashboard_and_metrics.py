@@ -213,3 +213,31 @@ def test_metrics_collector_history_limit_validation():
         assert collector.max_log_history == 2
     finally:
         collector.stop()
+
+
+@pytest.mark.asyncio
+async def test_metrics_event_history_keeps_only_recent_events():
+    events = EventBus()
+    collector = MetricsCollector(events, max_log_history=3)
+
+    try:
+        for i in range(5):
+            await events.emit(
+                f"custom.event.{i}",
+                {},
+            )
+
+        recent_events = collector.snapshot().recent_events
+
+        assert len(recent_events) == 3
+
+        event_names = [name for _, name, _ in recent_events]
+
+        assert event_names == [
+            "custom.event.2",
+            "custom.event.3",
+            "custom.event.4",
+        ]
+
+    finally:
+        collector.stop()
