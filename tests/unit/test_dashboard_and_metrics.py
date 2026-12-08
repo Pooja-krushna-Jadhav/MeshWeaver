@@ -168,6 +168,13 @@ def test_metrics_input_validation():
         with pytest.raises(TypeError):
             collector.record_frame_received(1.5)
 
+        for invalid_count in (True, "2"):
+            with pytest.raises(TypeError):
+                collector.record_frame_sent(invalid_count)
+
+            with pytest.raises(TypeError):
+                collector.record_frame_received(invalid_count)
+
         assert collector.snapshot().avg_task_duration_sec == 0.0
 
     finally:
