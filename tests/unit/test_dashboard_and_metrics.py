@@ -2,6 +2,8 @@
 """Unit tests for MetricsCollector and TerminalDashboard."""
 
 import asyncio
+import math
+import sys
 
 import pytest
 
@@ -245,6 +247,22 @@ async def test_metrics_event_history_keeps_only_recent_events():
             "custom.event.3",
             "custom.event.4",
         ]
+
+    finally:
+        collector.stop()
+
+
+def test_average_duration_does_not_overflow():
+    collector = MetricsCollector(EventBus())
+
+    try:
+        collector.record_duration(sys.float_info.max)
+        collector.record_duration(sys.float_info.max)
+
+        average = collector.snapshot().avg_task_duration_sec
+
+        assert math.isfinite(average)
+        assert average == sys.float_info.max
 
     finally:
         collector.stop()

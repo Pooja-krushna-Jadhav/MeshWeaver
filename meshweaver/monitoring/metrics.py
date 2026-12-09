@@ -165,11 +165,25 @@ class MetricsCollector:
         """Return a snapshot of current node metrics."""
         durations = list(self._task_durations)
 
-        avg_duration = (
-            sum(durations) / len(durations) if durations else 0.0
-        )
-        min_duration = min(durations) if durations else 0.0
-        max_duration = max(durations) if durations else 0.0
+        if durations:
+            max_duration = max(durations)
+
+            if max_duration == 0:
+                avg_duration = 0.0
+            else:
+                scaled_total = sum(
+                    duration / max_duration for duration in durations
+                )
+                avg_duration = max_duration * (
+                    scaled_total / len(durations)
+                )
+
+            min_duration = min(durations)
+            max_duration = max(durations)
+        else:
+            avg_duration = 0.0
+            min_duration = 0.0
+            max_duration = 0.0
 
         total_finished = self.tasks_completed + self.tasks_failed
 
