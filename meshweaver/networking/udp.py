@@ -4,6 +4,12 @@ import asyncio
 import logging
 import socket
 from typing import Any, Callable, Coroutine
+
+from meshweaver.core.events import (
+    EVENT_NETWORK_FRAME_RECEIVED,
+    EVENT_NETWORK_FRAME_SENT,
+    EventBus,
+)
 from meshweaver.networking.framing import decode_frame_bytes
 from meshweaver.networking.protocol import Message
 from meshweaver.utils.exceptions import FramingError, NetworkError
@@ -43,6 +49,7 @@ class AsyncUDPEndpoint:
         max_queue_size: int = 2000,
         worker_count: int = 4,
         max_datagram_size: int = 65507,
+        events: EventBus | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -51,11 +58,28 @@ class AsyncUDPEndpoint:
         self.max_queue_size = max_queue_size
         self.worker_count = worker_count
         self.max_datagram_size = max_datagram_size
+        self.events = events
         self._queue: asyncio.Queue[tuple[Message, tuple[str, int]]] | None = None
         self._worker_tasks: list[asyncio.Task] = []
         self._transport: asyncio.DatagramTransport | None = None
         self._protocol: _UDPProtocol | None = None
         self._is_running = False
+
+    def _record_frame_sent(self) -> None:
+        """Publish an event after the UDP transport accepts a datagram."""
+        if self.events is not None:
+            self.events.emit_nowait(
+                EVENT_NETWORK_FRAME_SENT,
+                source="udp",
+            )
+
+    def _record_frame_received(self) -> None:
+        """Publish an event after a datagram is decoded and queued."""
+        if self.events is not None:
+            self.events.emit_nowait(
+                EVENT_NETWORK_FRAME_RECEIVED,
+                source="udp",
+            )
 
     @property
     def is_running(self) -> bool:
@@ -95,6 +119,7 @@ class AsyncUDPEndpoint:
         except Exception:
             sock.close()
             raise
+
         self._transport = transport
         self._protocol = protocol
         self._is_running = True
@@ -106,7 +131,12 @@ class AsyncUDPEndpoint:
             for _ in range(self.worker_count)
         ]
 
-        logger.info("UDP endpoint listening on %s:%d (broadcast=%s)", self.host, self.actual_port, self.broadcast)
+        logger.info(
+            "UDP endpoint listening on %s:%d (broadcast=%s)",
+            self.host,
+            self.actual_port,
+            self.broadcast,
+        )
 
     async def _worker_loop(self) -> None:
         while self._is_running:
@@ -133,8 +163,13 @@ class AsyncUDPEndpoint:
 
             try:
                 self._queue.put_nowait((message, addr))
+                self._record_frame_received()
             except asyncio.QueueFull:
-                logger.warning("UDP receive queue full (%d items); dropping packet from %s", self.max_queue_size, addr)
+                logger.warning(
+                    "UDP receive queue full (%d items); dropping packet from %s",
+                    self.max_queue_size,
+                    addr,
+                )
         except Exception as e:
             logger.debug("Failed to parse incoming UDP datagram from %s: %s", addr, e)
 
@@ -146,7 +181,13 @@ class AsyncUDPEndpoint:
             if reply is not None:
                 self.send_to(reply.to_frame(), addr)
         except Exception as e:
-            logger.error("Error in UDP handler for %s from %s: %s", message.msg_type, addr, e, exc_info=True)
+            logger.error(
+                "Error in UDP handler for %s from %s: %s",
+                message.msg_type,
+                addr,
+                e,
+                exc_info=True,
+            )
 
     def send_to(self, data: bytes, addr: tuple[str, int]) -> None:
         """Send raw bytes to a target UDP address."""
@@ -156,6 +197,7 @@ class AsyncUDPEndpoint:
             )
         if self._transport and not self._transport.is_closing():
             self._transport.sendto(data, addr)
+            self._record_frame_sent()
         else:
             raise NetworkError("Cannot send UDP datagram: transport is not active")
 
@@ -177,5 +219,6 @@ class AsyncUDPEndpoint:
             self._transport = None
             self._protocol = None
             await asyncio.sleep(0)
+
         self._queue = None
         logger.info("UDP endpoint stopped.")
