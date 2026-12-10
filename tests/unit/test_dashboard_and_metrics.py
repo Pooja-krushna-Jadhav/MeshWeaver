@@ -142,6 +142,43 @@ async def test_network_frame_events_update_metrics():
         collector.stop()
 
 
+@pytest.mark.asyncio
+async def test_success_and_failure_rates_ignore_submitted_and_retried_tasks():
+    events = EventBus()
+    collector = MetricsCollector(events)
+
+    try:
+        for i in range(5):
+            await events.emit(
+                EVENT_TASK_CREATED,
+                {"name": f"task-{i}"},
+            )
+
+        for i in range(3):
+            await events.emit(
+                "task.retried",
+                {"task_id": f"task-{i}", "attempt": 2},
+            )
+
+        await events.emit(EVENT_TASK_COMPLETED, {"task_id": "task-1"})
+        await events.emit(EVENT_TASK_COMPLETED, {"task_id": "task-2"})
+        await events.emit(EVENT_TASK_FAILED, {"task_id": "task-3"})
+
+        snap = collector.snapshot()
+
+        assert snap.total_tasks_submitted == 5
+        assert snap.total_tasks_retried == 3
+        assert snap.total_tasks_completed == 2
+        assert snap.total_tasks_failed == 1
+
+        assert snap.success_rate == 66.67
+        assert snap.failure_rate == 33.33
+        assert snap.success_rate + snap.failure_rate == 100.0
+
+    finally:
+        collector.stop()
+
+
 def test_metrics_input_validation():
     collector = MetricsCollector(EventBus())
 
