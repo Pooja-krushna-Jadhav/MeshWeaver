@@ -41,7 +41,6 @@ async def test_metrics_collector():
         collector.record_duration(0.35)
 
         snap = collector.snapshot()
-
         assert snap.total_tasks_submitted == 1
         assert snap.total_tasks_completed == 1
         assert snap.total_tasks_failed == 1
@@ -59,7 +58,6 @@ async def test_terminal_dashboard_render_layout():
     cfg.network.tcp_port = 0
     cfg.network.udp_port = 0
     node = Node(cfg)
-
     dashboard = TerminalDashboard(node)
 
     try:
@@ -93,7 +91,6 @@ async def test_extended_metrics_snapshot():
         await asyncio.sleep(0.01)
 
         snap = collector.snapshot()
-
         assert snap.total_tasks_completed == 1
         assert snap.total_tasks_failed == 1
         assert snap.avg_task_duration_sec == 0.3
@@ -128,7 +125,6 @@ async def test_network_frame_events_update_metrics():
 
         assert snap.total_frames_sent == 1
         assert snap.total_frames_received == 1
-
         assert any(
             "Network frame sent" in summary
             for _, _, summary in snap.recent_events
@@ -170,7 +166,6 @@ async def test_success_and_failure_rates_ignore_submitted_and_retried_tasks():
         assert snap.total_tasks_retried == 3
         assert snap.total_tasks_completed == 2
         assert snap.total_tasks_failed == 1
-
         assert snap.success_rate == 66.67
         assert snap.failure_rate == 33.33
         assert snap.success_rate + snap.failure_rate == 100.0
@@ -300,6 +295,26 @@ def test_average_duration_does_not_overflow():
 
         assert math.isfinite(average)
         assert average == sys.float_info.max
+
+    finally:
+        collector.stop()
+
+
+def test_duration_sample_count_tracks_rolling_history():
+    collector = MetricsCollector(EventBus())
+
+    try:
+        assert collector.snapshot().duration_sample_count == 0
+
+        for duration in range(1, 53):
+            collector.record_duration(duration)
+
+        snap = collector.snapshot()
+
+        assert snap.duration_sample_count == 50
+        assert snap.avg_task_duration_sec == 27.5
+        assert snap.min_task_duration_sec == 3.0
+        assert snap.max_task_duration_sec == 52.0
 
     finally:
         collector.stop()

@@ -26,6 +26,7 @@ class NodeMetricsSnapshot:
     avg_task_duration_sec: float = 0.0
     min_task_duration_sec: float = 0.0
     max_task_duration_sec: float = 0.0
+    duration_sample_count: int = 0
     success_rate: float = 0.0
     failure_rate: float = 0.0
     throughput_tasks_per_sec: float = 0.0
@@ -44,7 +45,6 @@ class MetricsCollector:
 
         self.events = events
         self.max_log_history = max_log_history
-
         self.tasks_submitted = 0
         self.tasks_completed = 0
         self.tasks_failed = 0
@@ -149,21 +149,26 @@ class MetricsCollector:
         """Record outgoing network frames."""
         if isinstance(count, bool) or not isinstance(count, int):
             raise TypeError("count must be an integer")
+
         if count < 0:
             raise ValueError("count cannot be negative")
+
         self.frames_sent += count
 
     def record_frame_received(self, count: int = 1) -> None:
         """Record incoming network frames."""
         if isinstance(count, bool) or not isinstance(count, int):
             raise TypeError("count must be an integer")
+
         if count < 0:
             raise ValueError("count cannot be negative")
+
         self.frames_received += count
 
     def snapshot(self) -> NodeMetricsSnapshot:
         """Return a snapshot of current node metrics."""
         durations = list(self._task_durations)
+        duration_sample_count = len(durations)
 
         if durations:
             max_duration = max(durations)
@@ -180,6 +185,7 @@ class MetricsCollector:
 
             min_duration = min(durations)
             max_duration = max(durations)
+
         else:
             avg_duration = 0.0
             min_duration = 0.0
@@ -213,6 +219,7 @@ class MetricsCollector:
             avg_task_duration_sec=round(avg_duration, 3),
             min_task_duration_sec=round(min_duration, 3),
             max_task_duration_sec=round(max_duration, 3),
+            duration_sample_count=duration_sample_count,
             success_rate=round(success_rate, 2),
             failure_rate=round(failure_rate, 2),
             throughput_tasks_per_sec=round(throughput, 3),
