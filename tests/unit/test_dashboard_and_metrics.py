@@ -318,3 +318,22 @@ def test_duration_sample_count_tracks_rolling_history():
 
     finally:
         collector.stop()
+
+
+def test_zero_duration_is_counted_correctly():
+    collector = MetricsCollector(EventBus())
+
+    try:
+        collector.record_duration(0.0)
+        collector.record_duration(2.0)
+        collector.record_duration(4.0)
+
+        snap = collector.snapshot()
+
+        assert snap.duration_sample_count == 3
+        assert snap.avg_task_duration_sec == 2.0
+        assert snap.min_task_duration_sec == 0.0
+        assert snap.max_task_duration_sec == 4.0
+
+    finally:
+        collector.stop()

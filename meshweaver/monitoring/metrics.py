@@ -45,6 +45,7 @@ class MetricsCollector:
 
         self.events = events
         self.max_log_history = max_log_history
+
         self.tasks_submitted = 0
         self.tasks_completed = 0
         self.tasks_failed = 0
@@ -184,8 +185,6 @@ class MetricsCollector:
                 )
 
             min_duration = min(durations)
-            max_duration = max(durations)
-
         else:
             avg_duration = 0.0
             min_duration = 0.0
@@ -195,18 +194,22 @@ class MetricsCollector:
 
         success_rate = (
             self.tasks_completed / total_finished * 100
-            if total_finished else 0.0
+            if total_finished
+            else 0.0
         )
 
         failure_rate = (
             self.tasks_failed / total_finished * 100
-            if total_finished else 0.0
+            if total_finished
+            else 0.0
         )
 
-        elapsed = time.monotonic() - self._started_at
+        elapsed = max(time.monotonic() - self._started_at, 0.0)
 
         throughput = (
-            total_finished / elapsed if elapsed > 0 else 0.0
+            total_finished / elapsed
+            if elapsed > 0 and total_finished > 0
+            else 0.0
         )
 
         return NodeMetricsSnapshot(
